@@ -122,6 +122,8 @@ func TestLockIntrospectsNonPlatformClasses(t *testing.T) {
 			return nil, os.MkdirAll(args[len(args)-1], 0o755)
 		case len(args) > 0 && args[0] == "pip":
 			return nil, nil
+		case strings.HasSuffix(name, "python") && filepath.Base(args[1]) == "forge_check_spec.py":
+			return nil, os.WriteFile(args[3], []byte(`{"problems": []}`), 0o644)
 		case strings.HasSuffix(name, "python"):
 			if args[0] != "-I" || filepath.Base(args[1]) != "forge_introspect.py" {
 				return nil, errors.New("unexpected python call")

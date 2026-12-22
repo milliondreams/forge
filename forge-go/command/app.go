@@ -105,6 +105,12 @@ var appPackCmd = &cobra.Command{
 		for _, warning := range result.Warnings {
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  warning: %s\n", warning)
 		}
+		if len(result.Problems) > 0 {
+			for _, problem := range result.Problems {
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  error: %s\n", problem)
+			}
+			return fmt.Errorf("not packed: fix the problems above")
+		}
 		if appPackNoLock {
 			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "  Not locked (--no-lock): agents will resolve their packages at launch.")
 		} else {

@@ -31,7 +31,8 @@ type LockOptions struct {
 	// licences (and prove the lock installs). Off, the SBOM has no licences.
 	Licenses bool
 	// Introspect installs each environment into a scratch venv and imports
-	// its agent classes to read their needs and catalog entries.
+	// its agent classes to read their needs and catalog entries, and to check
+	// the blueprint for mistakes.
 	Introspect bool
 	// Run runs a command; tests replace it. Default: exec.CommandContext.
 	Run func(ctx context.Context, dir string, env []string, name string, args ...string) ([]byte, error)
@@ -46,6 +47,9 @@ type LockResult struct {
 	// Read holds what was read from each non-platform agent class when
 	// LockOptions.Introspect is set.
 	Read map[string]IntrospectedClass
+	// Problems are the mistakes rustic-ai's check finds in the blueprint when
+	// LockOptions.Introspect is set. A blueprint with any isn't packed.
+	Problems []string
 }
 
 // agentEnvironment is one Python environment: the agents that share a
@@ -104,6 +108,7 @@ func Lock(ctx context.Context, pkg *Package, host *Host, opts LockOptions) (*Loc
 		Read:     map[string]IntrospectedClass{},
 	}
 	sbom := newSBOMBuilder(pkg.Manifest)
+	checker := &specChecker{spec: pkg.Blueprint.Spec}
 
 	platformDir := filepath.Join(work, "platform")
 	platform, _, err := resolveEnvironment(ctx, opts, platformDir, opts.Platform, false)
@@ -136,6 +141,9 @@ func Lock(ctx context.Context, pkg *Package, host *Host, opts LockOptions) (*Loc
 			}
 			if opts.Introspect {
 				if err := introspectEnvironment(ctx, opts, dir, venv, environment, result.Read); err != nil {
+					return nil, err
+				}
+				if err := checker.run(ctx, opts, dir, venvPython(venv), environment.agents); err != nil {
 					return nil, err
 				}
 			}
@@ -179,10 +187,28 @@ func Lock(ctx context.Context, pkg *Package, host *Host, opts LockOptions) (*Loc
 	}
 	if opts.Introspect {
 		for i, environment := range plan.local {
-			if err := introspectLocal(ctx, opts, filepath.Join(work, fmt.Sprintf("local-%d", i)), environment, result.Read); err != nil {
+			dir := filepath.Join(work, fmt.Sprintf("local-%d", i))
+			venv, err := introspectLocal(ctx, opts, dir, environment, result.Read)
+			if err != nil {
+				return nil, err
+			}
+			if err := checker.run(ctx, opts, dir, venvPython(venv), environment.agents); err != nil {
 				return nil, err
 			}
 		}
+		if len(environments)+len(plan.local) == 0 {
+			// Every agent runs in a container or as a program of the host:
+			// only the platform's own environment can check the guild.
+			venv, err := installEnvironment(ctx, opts, platformDir)
+			if err != nil {
+				return nil, fmt.Errorf("install the platform packages: %w", err)
+			}
+			if err := checker.run(ctx, opts, platformDir, venvPython(venv), nil); err != nil {
+				return nil, err
+			}
+		}
+		result.Problems = uniqueSorted(checker.problems)
+		result.Warnings = append(result.Warnings, checker.warnings()...)
 	}
 	for _, image := range images {
 		if warning := sbom.addImage(image); warning != "" {
@@ -406,20 +432,20 @@ func introspectEnvironment(ctx context.Context, opts LockOptions, dir, venv stri
 
 // introspectLocal installs an environment with a local requirement, unlocked
 // and from the paths as given (relative to where pack runs), and reads its
-// classes.
-func introspectLocal(ctx context.Context, opts LockOptions, dir string, environment agentEnvironment, read map[string]IntrospectedClass) error {
+// classes. It returns the environment's venv.
+func introspectLocal(ctx context.Context, opts LockOptions, dir string, environment agentEnvironment, read map[string]IntrospectedClass) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
+		return "", err
 	}
 	venv := filepath.Join(dir, "venv")
 	if _, err := opts.Run(ctx, dir, opts.Env, opts.UV, "venv", "--quiet", "--python", opts.Python, venv); err != nil {
-		return fmt.Errorf("install %s: %w", strings.Join(environment.classes, ", "), err)
+		return "", fmt.Errorf("install %s: %w", strings.Join(environment.classes, ", "), err)
 	}
 	args := append([]string{"pip", "install", "--quiet", "--python", venvPython(venv)}, environment.requirements...)
 	if _, err := opts.Run(ctx, "", opts.Env, opts.UV, args...); err != nil {
-		return fmt.Errorf("install %s from its local dependency: %w", strings.Join(environment.classes, ", "), err)
+		return "", fmt.Errorf("install %s from its local dependency: %w", strings.Join(environment.classes, ", "), err)
 	}
-	return introspectEnvironment(ctx, opts, dir, venv, environment, read)
+	return venv, introspectEnvironment(ctx, opts, dir, venv, environment, read)
 }
 
 // resolveEnvironment locks requirements in dir with uv and returns the
