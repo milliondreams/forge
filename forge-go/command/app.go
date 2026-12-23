@@ -74,6 +74,7 @@ var appValidateCmd = &cobra.Command{
 				return fmt.Errorf("--previous: %w", err)
 			}
 			report.Warnings = append(report.Warnings, app.DroppedFieldAgents(previous, pkg)...)
+			report.Warnings = append(report.Warnings, app.ChangedFieldWarnings(previous, pkg)...)
 		}
 		printReport(cmd.OutOrStdout(), pkg, report)
 		if !report.OK() {
@@ -409,7 +410,7 @@ func init() {
 		cmd.Flags().StringVar(&appHostRegistry, "registry", "", "host agent registry to check against (default $FORGE_AGENT_REGISTRY)")
 		cmd.Flags().StringVar(&appImplementations, "implementations", "", "folder of dependency implementations whose packages an app may not ship (default $FORGE_IMPLEMENTATIONS_DIR)")
 	}
-	appValidateCmd.Flags().StringVar(&appValidatePrevious, "previous", "", "the version this one replaces (.rustic package or app folder): warn of agents its launch fields target that lose their id")
+	appValidateCmd.Flags().StringVar(&appValidatePrevious, "previous", "", "the version this one replaces (.rustic package or app folder): warn of launch fields that are gone or newly required, and of agents they target that lose their id")
 	appPackCmd.Flags().StringVarP(&appPackOutput, "output", "o", "", "output file or folder (default <id>-<version>.rustic)")
 	appPackCmd.Flags().BoolVar(&appPackNoLock, "no-lock", false, "don't write locks or an SBOM; agents then resolve packages at launch (pack still installs each environment to read its classes)")
 	appPackCmd.Flags().BoolVar(&appPackNoLicenses, "no-licenses", false, "skip installing each environment to read licences; faster, but the SBOM has no licences")
