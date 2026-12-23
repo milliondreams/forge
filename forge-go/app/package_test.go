@@ -23,6 +23,28 @@ func initTemplate(t *testing.T) string {
 	return dir
 }
 
+// A new app must meet what the guide and the Rustic AI store ask of one: exact
+// pins, and a model field the organization's default can fill.
+func TestTemplatePinsItsPackagesAndLeavesTheModelOptional(t *testing.T) {
+	pkg := buildTemplate(t, initTemplate(t))
+	entries, err := pkg.RegistryEntries()
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("entries = %v, %v", entries, err)
+	}
+	for _, entry := range entries {
+		if !strings.Contains(entry.Package, "==") {
+			t.Errorf("%s installs %q, without an exact pin", entry.ID, entry.Package)
+		}
+	}
+	schema := pkg.Blueprint.Spec["configuration_schema"].(map[string]interface{})
+	for _, field := range asList(schema["required"]) {
+		property := schema["properties"].(map[string]interface{})[field.(string)].(map[string]interface{})
+		if isAgentDependencyField(property) {
+			t.Errorf("%v is required, so the organization's default can't fill it", field)
+		}
+	}
+}
+
 func buildTemplate(t *testing.T, dir string) *Package {
 	t.Helper()
 	pkg, report, err := Build(dir, nil)

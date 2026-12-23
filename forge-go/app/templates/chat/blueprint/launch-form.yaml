@@ -1,8 +1,9 @@
 # The form shown when the app is launched. Fields with x-rustic-profile pick a
 # dependency profile (such as a model) and bind it to an agent. Left empty, such
-# a field takes the organization's default, so it has no default of its own.
+# a field takes the organization's default, so it is neither required nor given
+# a default of its own.
 type: object
-required: [assistant_llm, system_prompt]
+required: [system_prompt]
 properties:
   assistant_llm:
     type: string

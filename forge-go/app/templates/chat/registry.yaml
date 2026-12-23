@@ -3,10 +3,11 @@
 # pack` installs each entry's packages, imports the class and adds the
 # dependencies it needs (needs:) and its catalog entry. Dependency resolvers,
 # such as the one serving the LLM need, come from the host when the need is
-# bound, so they don't belong here.
+# bound, so they don't belong here. Pin each package with ==, so the app only
+# changes when you release it.
 entries:
   - id: LLMAgent
     class_name: rustic_ai.llm_agent.llm_agent.LLMAgent
     description: Answers with the language model bound to its llm need.
     runtime: uvx
-    package: rusticai-llm-agent
+    package: rusticai-llm-agent==1.7.0
