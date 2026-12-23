@@ -427,7 +427,8 @@ var wholePlaceholderPattern = regexp.MustCompile(`^\s*\{\{\{?\s*&?\s*([A-Za-z0-9
 // launchPropertyProblems checks launch fields substituted whole into an agent
 // property, or into a property of a plugin the agent configures, against the
 // property's schema from the agent or plugin class: the field's default must
-// fit it, and the field may be no wider (type, bounds, enum), so the form
+// fit it, and the field may be no wider (type, bounds, text length,
+// pattern, enum), so the form
 // refuses what the agent would. It runs at pack, once classes are read.
 // Properties a class schema describes through $ref or anyOf are skipped, as
 // are plugins pack could not read.
@@ -609,6 +610,7 @@ func widerFieldProblems(where string, field, property map[string]interface{}) []
 			problems = append(problems, fmt.Sprintf("%s: the field's maximum must be at most the property's (%v)", where, limit))
 		}
 	}
+	problems = append(problems, widerTextProblems(where, field, property)...)
 	if allowed := asList(property["enum"]); len(allowed) > 0 {
 		own := asList(field["enum"])
 		if len(own) == 0 {
@@ -624,6 +626,47 @@ func widerFieldProblems(where string, field, property map[string]interface{}) []
 			if !found {
 				problems = append(problems, fmt.Sprintf("%s: the field allows %v, which the property doesn't", where, value))
 			}
+		}
+	}
+	return problems
+}
+
+// widerTextProblems is widerFieldProblems for a text property's length and
+// pattern. A field with an enum is held to them by its values. Two different
+// patterns can't be compared, so only a field without one is refused.
+func widerTextProblems(where string, field, property map[string]interface{}) []string {
+	limits := map[string]interface{}{}
+	for _, key := range []string{"minLength", "maxLength", "pattern"} {
+		if limit, ok := property[key]; ok {
+			limits[key] = limit
+		}
+	}
+	if len(limits) == 0 {
+		return nil
+	}
+	var problems []string
+	if values := asList(field["enum"]); len(values) > 0 {
+		wrapper := map[string]interface{}{"type": "object", "properties": map[string]interface{}{"value": limits}}
+		for _, value := range values {
+			if err := launchschema.Validate(wrapper, map[string]interface{}{"value": value}); err != nil {
+				problems = append(problems, fmt.Sprintf("%s: the field allows %v, which the property doesn't: %s", where, value, oneLine(err)))
+			}
+		}
+		return problems
+	}
+	if limit, ok := number(limits["minLength"]); ok && limit > 0 {
+		if own, has := number(field["minLength"]); !has || own < limit {
+			problems = append(problems, fmt.Sprintf("%s: the field's minLength must be at least the property's (%v)", where, limit))
+		}
+	}
+	if limit, ok := number(limits["maxLength"]); ok {
+		if own, has := number(field["maxLength"]); !has || own > limit {
+			problems = append(problems, fmt.Sprintf("%s: the field's maxLength must be at most the property's (%v)", where, limit))
+		}
+	}
+	if pattern, _ := limits["pattern"].(string); pattern != "" {
+		if own, _ := field["pattern"].(string); own == "" {
+			problems = append(problems, fmt.Sprintf("%s: the property takes only text matching %s, so the field needs a pattern too", where, pattern))
 		}
 	}
 	return problems

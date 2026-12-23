@@ -206,6 +206,34 @@ func TestLaunchPropertyChecksAgainstTheAgentClass(t *testing.T) {
 	requireProblem(t, launchPropertyProblems(spec, read(`{"$ref": "#/$defs/Limit"}`)), "")
 }
 
+func TestLaunchPropertyChecksTextLimits(t *testing.T) {
+	problems := func(field, property string) []string {
+		var schema map[string]interface{}
+		if err := json.Unmarshal([]byte(field), &schema); err != nil {
+			t.Fatal(err)
+		}
+		spec := checkSpec(t, func(s map[string]interface{}) {
+			delete(s["configuration"].(map[string]interface{}), "rounds")
+			props(s)["rounds"] = schema
+		})
+		return launchPropertyProblems(spec, map[string]IntrospectedClass{"x.Agent": {Catalog: json.RawMessage(
+			`{"agent_props_schema": {"type": "object", "properties": {"limit": ` + property + `}}}`)}})
+	}
+	for _, tc := range []struct{ name, field, property, want string }{
+		{"longer", `{"type": "string", "maxLength": 500}`, `{"type": "string", "maxLength": 200}`, "maxLength must be at most the property's (200)"},
+		{"no maxLength", `{"type": "string"}`, `{"type": "string", "maxLength": 200}`, "maxLength must be at most"},
+		{"within", `{"type": "string", "maxLength": 200}`, `{"type": "string", "maxLength": 200}`, ""},
+		{"may be empty", `{"type": "string"}`, `{"type": "string", "minLength": 1}`, "minLength must be at least the property's (1)"},
+		{"minLength 0 says nothing", `{"type": "string"}`, `{"type": "string", "minLength": 0}`, ""},
+		{"no pattern", `{"type": "string"}`, `{"type": "string", "pattern": "^[a-z]+$"}`, "needs a pattern too"},
+		{"its own pattern", `{"type": "string", "pattern": "^[a-c]+$"}`, `{"type": "string", "pattern": "^[a-z]+$"}`, ""},
+		{"enum within", `{"type": "string", "enum": ["ab", "cd"]}`, `{"type": "string", "minLength": 1, "maxLength": 2, "pattern": "^[a-z]+$"}`, ""},
+		{"enum value too long", `{"type": "string", "enum": ["ab", "abc"]}`, `{"type": "string", "maxLength": 2}`, "the field allows abc, which the property doesn't"},
+	} {
+		t.Run(tc.name, func(t *testing.T) { requireProblem(t, problems(tc.field, tc.property), tc.want) })
+	}
+}
+
 // pluginSpec gives the first agent a plugin in its properties: a bounded
 // launch field substituted into the plugin, and a model field bound for the
 // plugin's need.
